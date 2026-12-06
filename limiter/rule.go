@@ -7,6 +7,8 @@ import (
 )
 
 func (l *Limiter) CheckDomainRule(destination string) (reject bool) {
+	l.state.Lock()
+	defer l.state.Unlock()
 	// have rule
 	for i := range l.DomainRules {
 		if l.DomainRules[i].MatchString(destination) {
@@ -28,10 +30,17 @@ func (l *Limiter) CheckProtocolRule(protocol string) (reject bool) {
 }
 
 func (l *Limiter) UpdateRule(rule *panel.Rules) error {
-	l.DomainRules = make([]*regexp.Regexp, len(rule.Regexp))
+	l.state.Lock()
+	defer l.state.Unlock()
+	compiled := make([]*regexp.Regexp, len(rule.Regexp))
 	for i := range rule.Regexp {
-		l.DomainRules[i] = regexp.MustCompile(rule.Regexp[i])
+		r, err := regexp.Compile(rule.Regexp[i])
+		if err != nil {
+			return err
+		}
+		compiled[i] = r
 	}
+	l.DomainRules = compiled
 	l.ProtocolRules = rule.Protocol
 	return nil
 }

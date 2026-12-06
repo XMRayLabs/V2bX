@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"reflect"
+
 	"strconv"
 	"strings"
 	"time"
@@ -34,7 +34,6 @@ type NodeInfo struct {
 	Trojan      *TrojanNode
 	Tuic        *TuicNode
 	AnyTls      *AnyTlsNode
-	Hysteria    *HysteriaNode
 	Hysteria2   *Hysteria2Node
 	Common      *CommonNode
 }
@@ -123,13 +122,6 @@ type AnyTlsNode struct {
 	PaddingScheme []string `json:"padding_scheme,omitempty"`
 }
 
-type HysteriaNode struct {
-	CommonNode
-	UpMbps   int    `json:"up_mbps"`
-	DownMbps int    `json:"down_mbps"`
-	Obfs     string `json:"obfs"`
-}
-
 type Hysteria2Node struct {
 	CommonNode
 	Ignore_Client_Bandwidth bool   `json:"ignore_client_bandwidth"`
@@ -157,6 +149,9 @@ func (c *Client) GetNodeInfo() (node *NodeInfo, err error) {
 		ForceContentType("application/json").
 		Get(path)
 
+	if err = c.checkResponse(r, path, err); err != nil {
+		return nil, err
+	}
 	if r.StatusCode() == 304 {
 		return nil, nil
 	}
@@ -164,11 +159,6 @@ func (c *Client) GetNodeInfo() (node *NodeInfo, err error) {
 	newBodyHash := hex.EncodeToString(hash[:])
 	if c.responseBodyHash == newBodyHash {
 		return nil, nil
-	}
-	c.responseBodyHash = newBodyHash
-	c.nodeEtag = r.Header().Get("ETag")
-	if err = c.checkResponse(r, path, err); err != nil {
-		return nil, err
 	}
 
 	if r != nil {
@@ -195,7 +185,7 @@ func (c *Client) GetNodeInfo() (node *NodeInfo, err error) {
 		rsp := &VAllssNode{}
 		err = json.Unmarshal(r.Body(), rsp)
 		if err != nil {
-			return nil, fmt.Errorf("decode v2ray params error: %s", err)
+			return nil, fmt.Errorf("decode v2ray params error")
 		}
 		if len(rsp.NetworkSettingsBack) > 0 {
 			rsp.NetworkSettings = rsp.NetworkSettingsBack
@@ -212,7 +202,7 @@ func (c *Client) GetNodeInfo() (node *NodeInfo, err error) {
 		rsp := &ShadowsocksNode{}
 		err = json.Unmarshal(r.Body(), rsp)
 		if err != nil {
-			return nil, fmt.Errorf("decode shadowsocks params error: %s", err)
+			return nil, fmt.Errorf("decode shadowsocks params error")
 		}
 		cm = &rsp.CommonNode
 		node.Shadowsocks = rsp
@@ -221,7 +211,7 @@ func (c *Client) GetNodeInfo() (node *NodeInfo, err error) {
 		rsp := &TrojanNode{}
 		err = json.Unmarshal(r.Body(), rsp)
 		if err != nil {
-			return nil, fmt.Errorf("decode trojan params error: %s", err)
+			return nil, fmt.Errorf("decode trojan params error")
 		}
 		cm = &rsp.CommonNode
 		node.Trojan = rsp
@@ -230,7 +220,7 @@ func (c *Client) GetNodeInfo() (node *NodeInfo, err error) {
 		rsp := &TuicNode{}
 		err = json.Unmarshal(r.Body(), rsp)
 		if err != nil {
-			return nil, fmt.Errorf("decode tuic params error: %s", err)
+			return nil, fmt.Errorf("decode tuic params error")
 		}
 		cm = &rsp.CommonNode
 		node.Tuic = rsp
@@ -239,25 +229,16 @@ func (c *Client) GetNodeInfo() (node *NodeInfo, err error) {
 		rsp := &AnyTlsNode{}
 		err = json.Unmarshal(r.Body(), rsp)
 		if err != nil {
-			return nil, fmt.Errorf("decode anytls params error: %s", err)
+			return nil, fmt.Errorf("decode anytls params error")
 		}
 		cm = &rsp.CommonNode
 		node.AnyTls = rsp
-		node.Security = Tls
-	case "hysteria":
-		rsp := &HysteriaNode{}
-		err = json.Unmarshal(r.Body(), rsp)
-		if err != nil {
-			return nil, fmt.Errorf("decode hysteria params error: %s", err)
-		}
-		cm = &rsp.CommonNode
-		node.Hysteria = rsp
 		node.Security = Tls
 	case "hysteria2":
 		rsp := &Hysteria2Node{}
 		err = json.Unmarshal(r.Body(), rsp)
 		if err != nil {
-			return nil, fmt.Errorf("decode hysteria2 params error: %s", err)
+			return nil, fmt.Errorf("decode hysteria2 params error")
 		}
 		cm = &rsp.CommonNode
 		node.Hysteria2 = rsp
@@ -272,10 +253,16 @@ func (c *Client) GetNodeInfo() (node *NodeInfo, err error) {
 		} else if _, ok = cm.Routes[i].Match.([]string); ok {
 			matchs = cm.Routes[i].Match.([]string)
 		} else {
-			temp := cm.Routes[i].Match.([]interface{})
-			matchs = make([]string, len(temp))
-			for i := range temp {
-				matchs[i] = temp[i].(string)
+			temp, ok := cm.Routes[i].Match.([]interface{})
+			if !ok {
+				return nil, fmt.Errorf("invalid route match")
+			}
+			for _, v := range temp {
+				text, ok := v.(string)
+				if !ok {
+					return nil, fmt.Errorf("invalid route match item")
+				}
+				matchs = append(matchs, text)
 			}
 		}
 		switch cm.Routes[i].Action {
@@ -290,6 +277,9 @@ func (c *Client) GetNodeInfo() (node *NodeInfo, err error) {
 				}
 			}
 		case "dns":
+			if len(matchs) == 0 {
+				return nil, fmt.Errorf("empty DNS route")
+			}
 			var domains []string
 			domains = append(domains, matchs...)
 			if matchs[0] != "main" {
@@ -305,27 +295,34 @@ func (c *Client) GetNodeInfo() (node *NodeInfo, err error) {
 	}
 
 	// set interval
+	if cm.BaseConfig == nil {
+		return nil, fmt.Errorf("missing base_config")
+	}
 	node.PushInterval = intervalToTime(cm.BaseConfig.PushInterval)
 	node.PullInterval = intervalToTime(cm.BaseConfig.PullInterval)
 
+	if node.PushInterval <= 0 || node.PullInterval <= 0 {
+		return nil, fmt.Errorf("invalid polling interval")
+	}
 	node.Common = cm
 	// clear
 	cm.Routes = nil
 	cm.BaseConfig = nil
 
+	c.responseBodyHash = newBodyHash
+	c.nodeEtag = r.Header().Get("ETag")
 	return node, nil
 }
 
 func intervalToTime(i interface{}) time.Duration {
-	switch reflect.TypeOf(i).Kind() {
-	case reflect.Int:
-		return time.Duration(i.(int)) * time.Second
-	case reflect.String:
-		i, _ := strconv.Atoi(i.(string))
-		return time.Duration(i) * time.Second
-	case reflect.Float64:
-		return time.Duration(i.(float64)) * time.Second
-	default:
-		return time.Duration(reflect.ValueOf(i).Int()) * time.Second
+	switch v := i.(type) {
+	case int:
+		return time.Duration(v) * time.Second
+	case float64:
+		return time.Duration(v) * time.Second
+	case string:
+		n, _ := strconv.Atoi(v)
+		return time.Duration(n) * time.Second
 	}
+	return 0
 }

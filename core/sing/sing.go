@@ -112,7 +112,6 @@ func (b *Sing) Protocols() []string {
 		"trojan",
 		"tuic",
 		"anytls",
-		"hysteria",
 		"hysteria2",
 	}
 }

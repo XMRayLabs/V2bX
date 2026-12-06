@@ -1,10 +1,11 @@
 # Build go
-FROM golang:1.25.0-alpine AS builder
+FROM golang:1.27.3-alpine AS builder
 WORKDIR /app
 COPY . .
 ENV CGO_ENABLED=0
 RUN GOEXPERIMENT=jsonv2 go mod download
-RUN GOEXPERIMENT=jsonv2 go build -v -o V2bX -tags "sing xray hysteria2 with_quic with_grpc with_utls with_wireguard with_acme with_gvisor"
+RUN go run ./tools/preparebuild .v2bx-build
+RUN GOEXPERIMENT=jsonv2 go build -mod=readonly -modfile=.v2bx-build/go.mod -v -o V2bX -tags "http2legacy sing xray with_quic with_grpc with_utls with_wireguard with_acme with_gvisor"
 
 # Release
 FROM  alpine

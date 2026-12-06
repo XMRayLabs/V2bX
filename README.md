@@ -11,7 +11,7 @@ A V2board node server based on multi core, modified from XrayR.
 ## 特点
 
 * 永久开源且免费。
-* 支持Vmess/Vless, Trojan， Shadowsocks, Hysteria1/2多种协议。
+* 支持Vmess/Vless, Trojan， Shadowsocks, Hysteria2多种协议。
 * 支持Vless和XTLS等新特性。
 * 支持单实例对接多节点，无需重复启动。
 * 支持限制在线IP。
@@ -19,12 +19,12 @@ A V2board node server based on multi core, modified from XrayR.
 * 支持节点端口级别、用户级别限速。
 * 配置简单明了。
 * 修改配置自动重启实例。
-* 支持多种内核，易扩展。
+* 支持 sing-box 和 Xray 两种内核。Hysteria2 节点可使用 sing-box 或 Xray；使用 Xray 时请配置 TLS 证书并开放节点的 UDP 端口。
 * 支持条件编译，可仅编译需要的内核。
 
 ## 功能介绍
 
-| 功能        | v2ray | trojan | shadowsocks | hysteria1/2 |
+| 功能        | v2ray | trojan | shadowsocks | hysteria2 |
 |-----------|-------|--------|-------------|----------|
 | 自动申请tls证书 | √     | √      | √           | √        |
 | 自动续签tls证书 | √     | √      | √           | √        |
@@ -54,10 +54,19 @@ wget -N https://raw.githubusercontent.com/wyx2685/V2bX-script/master/install.sh 
 
 [手动安装教程](https://v2bx.v-50.me/v2bx/v2bx-xia-zai-he-an-zhuang/install/manual)
 
+## 内核兼容性
+
+Xray 固定到 XMRayLabs/Xray-core 的 `0061c59f331a`（运行时版本 26.10.31）。面板节点类型仍使用 `hysteria2`。新版 Xray 默认保护回环等目标；Shadowsocks 的 `none/plain` 及旧版 IVCheck 开关不再受上游支持。现有部署请先在测试节点验证配置。
+
+sing-box 仍使用原锁定提交。双内核构建前运行下方准备命令，在本地构建目录生成 sing-box 的 REALITY 密钥类型适配及独立的构建用 go.mod；不会修改 Go 模块缓存或两个 fork。保留 `http2legacy` 标签以兼容旧 sing-box 的 HTTP/2 连接池。QPACK 兼容层复用上游解码器，使两个内核能共用一个二进制。
+
 ## 构建
 ``` bash
-# 通过-tags选项指定要编译的内核， 可选 xray， sing, hysteria2
-GOEXPERIMENT=jsonv2 go build -v -o build_assets/V2bX -tags "sing xray hysteria2 with_quic with_grpc with_utls with_wireguard with_acme with_gvisor" -trimpath -ldflags "-X 'github.com/InazumaV/V2bX/cmd.version=$version' -s -w -buildid="
+# 通过-tags选项指定要编译的内核， 可选 xray、sing（sing-box）
+# Go 1.27.3；以下步骤在仓库根目录执行
+go mod download
+go run ./tools/preparebuild .v2bx-build
+GOEXPERIMENT=jsonv2 go build -mod=readonly -modfile=.v2bx-build/go.mod -v -o build_assets/V2bX -tags "http2legacy sing xray with_quic with_grpc with_utls with_wireguard with_acme with_gvisor" -trimpath -ldflags "-X 'github.com/InazumaV/V2bX/cmd.version=$version' -s -w -buildid="
 ```
 
 ## 配置文件及详细使用教程

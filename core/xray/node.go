@@ -2,6 +2,7 @@ package xray
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/InazumaV/V2bX/api/panel"
@@ -26,17 +27,17 @@ func (c *Xray) AddNode(tag string, info *panel.NodeInfo, config *conf.Options) e
 	if err != nil {
 		return fmt.Errorf("build inbound error: %s", err)
 	}
-	err = c.addInbound(inboundConfig)
-	if err != nil {
-		return fmt.Errorf("add inbound error: %s", err)
-	}
 	outBoundConfig, err := buildOutbound(config, tag)
 	if err != nil {
-		return fmt.Errorf("build outbound error: %s", err)
+		return fmt.Errorf("build outbound: %w", err)
+	}
+	err = c.addInbound(inboundConfig)
+	if err != nil {
+		return fmt.Errorf("add inbound: %w", err)
 	}
 	err = c.addOutbound(outBoundConfig)
 	if err != nil {
-		return fmt.Errorf("add outbound error: %s", err)
+		return errors.Join(fmt.Errorf("add outbound: %w", err), c.removeInbound(tag))
 	}
 	return nil
 }

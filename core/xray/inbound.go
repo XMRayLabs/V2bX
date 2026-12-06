@@ -34,11 +34,55 @@ func buildInbound(option *conf.Options, nodeInfo *panel.NodeInfo, tag string) (*
 		} else {
 			network = "tcp"
 		}
+	case "hysteria2":
+		network = "hysteria"
+		h := nodeInfo.Hysteria2
+		if h == nil || h.UpMbps < 0 || h.DownMbps < 0 {
+			return nil, errors.New("invalid hysteria2 node or bandwidth")
+		}
+		if nodeInfo.Security != panel.Tls || option.CertConfig == nil || option.CertConfig.CertMode == "" || option.CertConfig.CertMode == "none" {
+			return nil, errors.New("hysteria2 requires TLS and a configured certificate")
+		}
+		settings := &coreConf.HysteriaServerConfig{Version: 2}
+		params := &coreConf.QuicParamsConfig{}
+		if h.UpMbps > 0 {
+			params.BrutalUp = coreConf.Bandwidth(fmt.Sprintf("%d", uint64(h.UpMbps)*1000000))
+		}
+		if h.DownMbps > 0 {
+			params.BrutalDown = coreConf.Bandwidth(fmt.Sprintf("%d", uint64(h.DownMbps)*1000000))
+		}
+		if h.Ignore_Client_Bandwidth {
+			params.Congestion = "bbr"
+		}
+		mask := &coreConf.FinalMask{QuicParams: params}
+		if h.ObfsType != "" {
+			kind, password := h.ObfsType, h.ObfsPassword
+			if password == "" {
+				// Older panels send the Salamander password in the obfs field.
+				kind, password = "salamander", h.ObfsType
+			}
+			if kind != "salamander" {
+				return nil, fmt.Errorf("unsupported hysteria2 obfuscation: %s", kind)
+			}
+			v, err := json.Marshal(map[string]string{"password": password})
+			if err != nil {
+				return nil, err
+			}
+			mask.Udp = []coreConf.Mask{{Type: kind, Settings: (*json.RawMessage)(&v)}}
+		}
+		raw, err := json.Marshal(settings)
+		if err != nil {
+			return nil, err
+		}
+		t := coreConf.TransportProtocol(network)
+		in.Protocol = network
+		in.Settings = (*json.RawMessage)(&raw)
+		in.StreamSetting = &coreConf.StreamConfig{Network: &t, HysteriaSettings: &coreConf.HysteriaConfig{Version: 2}, FinalMask: mask}
 	case "shadowsocks":
 		err = buildShadowsocks(option, nodeInfo, in)
 		network = "tcp"
 	default:
-		return nil, fmt.Errorf("unsupported node type: %s, Only support: V2ray, Trojan, Shadowsocks", nodeInfo.Type)
+		return nil, fmt.Errorf("unsupported node type: %s", nodeInfo.Type)
 	}
 	if err != nil {
 		return nil, err
@@ -58,7 +102,7 @@ func buildInbound(option *conf.Options, nodeInfo *panel.NodeInfo, tag string) (*
 	// Set SniffingConfig
 	sniffingConfig := &coreConf.SniffingConfig{
 		Enabled:      true,
-		DestOverride: &coreConf.StringList{"http", "tls"},
+		DestOverride: coreConf.StringList{"http", "tls"},
 	}
 	if option.XrayOptions.DisableSniffing {
 		sniffingConfig.Enabled = false
@@ -209,8 +253,11 @@ func buildV2ray(config *conf.Options, nodeInfo *panel.NodeInfo, inbound *coreCon
 		}
 		inbound.Settings = (*json.RawMessage)(&s)
 	}
+	if v.Network == "" {
+		v.Network = "tcp"
+	}
 	if len(v.NetworkSettings) == 0 {
-		return nil
+		v.NetworkSettings = json.RawMessage("{}")
 	}
 
 	t := coreConf.TransportProtocol(v.Network)
@@ -319,10 +366,7 @@ func buildShadowsocks(config *conf.Options, nodeInfo *panel.NodeInfo, inbound *c
 	}
 	settings.Users = append(settings.Users, defaultSSuser)
 	settings.NetworkList = &coreConf.NetworkList{"tcp", "udp"}
-	settings.IVCheck = true
-	if config.XrayOptions.DisableIVCheck {
-		settings.IVCheck = false
-	}
+
 	t := coreConf.TransportProtocol("tcp")
 	inbound.StreamSetting = &coreConf.StreamConfig{Network: &t}
 	sets, err := json.Marshal(settings)

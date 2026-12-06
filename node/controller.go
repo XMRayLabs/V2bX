@@ -1,8 +1,8 @@
 package node
 
 import (
-	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/InazumaV/V2bX/api/panel"
 	"github.com/InazumaV/V2bX/common/task"
@@ -13,6 +13,9 @@ import (
 )
 
 type Controller struct {
+	stateMu                   sync.Mutex
+	pendingTraffic            map[int]panel.UserTraffic
+	offline                   bool
 	server                    vCore.Core
 	apiClient                 *panel.Client
 	tag                       string
@@ -51,9 +54,6 @@ func (c *Controller) Start() error {
 	c.userList, err = c.apiClient.GetUserList()
 	if err != nil {
 		return fmt.Errorf("get user list error: %s", err)
-	}
-	if len(c.userList) == 0 {
-		return errors.New("add users error: not have any user")
 	}
 	c.aliveMap, err = c.apiClient.GetUserAlive()
 	if err != nil {

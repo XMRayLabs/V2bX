@@ -1,23 +1,41 @@
 package node
 
 import (
-	"strconv"
-
 	"github.com/InazumaV/V2bX/api/panel"
 	log "github.com/sirupsen/logrus"
 )
 
 func (c *Controller) reportUserTrafficTask() (err error) {
-	userTraffic, _ := c.server.GetUserTrafficSlice(c.tag, true)
-	if len(userTraffic) > 0 {
-		err = c.apiClient.ReportUserTraffic(userTraffic)
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	userTraffic, readErr := c.server.GetUserTrafficSlice(c.tag, true)
+	if readErr != nil {
+		log.WithError(readErr).Warn("Read user traffic failed")
+	}
+	if c.pendingTraffic == nil {
+		c.pendingTraffic = make(map[int]panel.UserTraffic)
+	}
+	for _, v := range userTraffic {
+		p := c.pendingTraffic[v.UID]
+		p.UID = v.UID
+		p.Upload += v.Upload
+		p.Download += v.Download
+		c.pendingTraffic[v.UID] = p
+	}
+	batch := make([]panel.UserTraffic, 0, len(c.pendingTraffic))
+	for _, v := range c.pendingTraffic {
+		batch = append(batch, v)
+	}
+	if len(batch) > 0 {
+		err = c.apiClient.ReportUserTraffic(batch)
 		if err != nil {
 			log.WithFields(log.Fields{
 				"tag": c.tag,
 				"err": err,
 			}).Info("Report user traffic failed")
 		} else {
-			log.WithField("tag", c.tag).Infof("Report %d users traffic", len(userTraffic))
+			clear(c.pendingTraffic)
+			log.WithField("tag", c.tag).Infof("Report %d users traffic", len(batch))
 			log.WithField("tag", c.tag).Debugf("User traffic: %+v", userTraffic)
 		}
 	}
@@ -60,14 +78,14 @@ func (c *Controller) reportUserTrafficTask() (err error) {
 }
 
 func compareUserList(old, new []panel.UserInfo) (deleted, added []panel.UserInfo) {
-	oldMap := make(map[string]int)
+	oldMap := make(map[panel.UserInfo]int)
 	for i, user := range old {
-		key := user.Uuid + strconv.Itoa(user.SpeedLimit)
+		key := user
 		oldMap[key] = i
 	}
 
 	for _, user := range new {
-		key := user.Uuid + strconv.Itoa(user.SpeedLimit)
+		key := user
 		if _, exists := oldMap[key]; !exists {
 			added = append(added, user)
 		} else {

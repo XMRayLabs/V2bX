@@ -10,7 +10,9 @@ import (
 	vCore "github.com/InazumaV/V2bX/core"
 	"github.com/InazumaV/V2bX/core/xray/app/dispatcher"
 	"github.com/xtls/xray-core/common/protocol"
+	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/proxy"
+	"github.com/xtls/xray-core/proxy/hysteria/account"
 )
 
 func (c *Xray) GetUserManager(tag string) (proxy.UserManager, error) {
@@ -70,8 +72,8 @@ func (x *Xray) GetUserTrafficSlice(tag string, reset bool) ([]panel.UserTraffic,
 			down := traffic.DownCounter.Load()
 			if up+down > x.nodeReportMinTrafficBytes[tag] {
 				if reset {
-					traffic.UpCounter.Store(0)
-					traffic.DownCounter.Store(0)
+					up = traffic.UpCounter.Swap(0)
+					down = traffic.DownCounter.Swap(0)
 				}
 				if x.users.uidMap[email] == 0 {
 					c.Delete(email)
@@ -101,6 +103,13 @@ func (c *Xray) AddUsers(p *vCore.AddUsersParams) (added int, err error) {
 	}
 	var users []*protocol.User
 	switch p.NodeInfo.Type {
+	case "hysteria2":
+		for _, u := range p.Users {
+			users = append(users, &protocol.User{
+				Email:   format.UserTag(p.Tag, u.Uuid),
+				Account: serial.ToTypedMessage(&account.Account{Auth: u.Uuid}),
+			})
+		}
 	case "vmess":
 		users = buildVmessUsers(p.Tag, p.Users)
 	case "vless":

@@ -355,17 +355,6 @@ func getInboundOptions(tag string, info *panel.NodeInfo, c *conf.Options) (optio
 				TLS: &tls,
 			},
 		}
-	case "hysteria":
-		in.Type = "hysteria"
-		in.Options = &option.HysteriaInboundOptions{
-			ListenOptions: listen,
-			UpMbps:        info.Hysteria.UpMbps,
-			DownMbps:      info.Hysteria.DownMbps,
-			Obfs:          info.Hysteria.Obfs,
-			InboundTLSOptionsContainer: option.InboundTLSOptionsContainer{
-				TLS: &tls,
-			},
-		}
 	case "hysteria2":
 		in.Type = "hysteria2"
 		var obfs *option.Hysteria2Obfs

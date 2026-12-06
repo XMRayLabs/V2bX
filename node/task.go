@@ -1,6 +1,8 @@
 package node
 
 import (
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/InazumaV/V2bX/api/panel"
@@ -50,6 +52,14 @@ func (c *Controller) startTasks(node *panel.NodeInfo) {
 }
 
 func (c *Controller) nodeInfoMonitor() (err error) {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	applied := false
+	defer func() {
+		if !applied {
+			c.apiClient.InvalidateSyncCache()
+		}
+	}()
 	// get node info
 	newN, err := c.apiClient.GetNodeInfo()
 	if err != nil {
@@ -78,101 +88,26 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		return nil
 	}
 	if newN != nil {
-		c.info = newN
-		// nodeInfo changed
-		if newU != nil {
-			c.userList = newU
+		users := newU
+		if users == nil {
+			users = c.userList
 		}
-		c.traffic = make(map[string]int64)
-		// Remove old node
-		log.WithField("tag", c.tag).Info("Node changed, reload")
-		err = c.server.DelNode(c.tag)
-		if err != nil {
-			log.WithFields(log.Fields{
-				"tag": c.tag,
-				"err": err,
-			}).Panic("Delete node failed")
+		if err := c.reloadNode(newN, users, newA); err != nil {
+			log.WithError(err).WithField("tag", c.tag).Error("Node reload failed")
 			return nil
 		}
-
-		// Update limiter
-		if len(c.Options.Name) == 0 {
-			c.tag = c.buildNodeTag(newN)
-			// Remove Old limiter
-			limiter.DeleteLimiter(c.tag)
-			// Add new Limiter
-			l := limiter.AddLimiter(c.tag, &c.LimitConfig, c.userList, newA)
-			c.limiter = l
-		}
-		// update alive list
-		if newA != nil {
-			c.limiter.AliveList = newA
-		}
-		// Update rule
-		err = c.limiter.UpdateRule(&newN.Rules)
-		if err != nil {
-			log.WithFields(log.Fields{
-				"tag": c.tag,
-				"err": err,
-			}).Error("Update Rule failed")
-			return nil
-		}
-
-		// check cert
-		if newN.Security == panel.Tls {
-			err = c.requestCert()
-			if err != nil {
-				log.WithFields(log.Fields{
-					"tag": c.tag,
-					"err": err,
-				}).Error("Request cert failed")
-				return nil
-			}
-		}
-		// add new node
-		err = c.server.AddNode(c.tag, newN, c.Options)
-		if err != nil {
-			log.WithFields(log.Fields{
-				"tag": c.tag,
-				"err": err,
-			}).Panic("Add node failed")
-			return nil
-		}
-		_, err = c.server.AddUsers(&vCore.AddUsersParams{
-			Tag:      c.tag,
-			Users:    c.userList,
-			NodeInfo: newN,
-		})
-		if err != nil {
-			log.WithFields(log.Fields{
-				"tag": c.tag,
-				"err": err,
-			}).Error("Add users failed")
-			return nil
-		}
-		// Check interval
-		if c.nodeInfoMonitorPeriodic.Interval != newN.PullInterval &&
-			newN.PullInterval != 0 {
-			c.nodeInfoMonitorPeriodic.Interval = newN.PullInterval
-			c.nodeInfoMonitorPeriodic.Close()
-			_ = c.nodeInfoMonitorPeriodic.Start(false)
-		}
-		if c.userReportPeriodic.Interval != newN.PushInterval &&
-			newN.PushInterval != 0 {
-			c.userReportPeriodic.Interval = newN.PullInterval
-			c.userReportPeriodic.Close()
-			_ = c.userReportPeriodic.Start(false)
-		}
-		log.WithField("tag", c.tag).Infof("Added %d new users", len(c.userList))
-		// exit
+		c.nodeInfoMonitorPeriodic.SetInterval(newN.PullInterval)
+		c.userReportPeriodic.SetInterval(newN.PushInterval)
+		applied = true
 		return nil
 	}
 	// update alive list
 	if newA != nil {
-		c.limiter.AliveList = newA
+		c.limiter.SetAlive(newA)
 	}
 	// node no changed, check users
-	if len(newU) == 0 {
+	if newU == nil {
+		applied = true
 		return nil
 	}
 	deleted, added := compareUserList(c.userList, newU)
@@ -219,11 +154,65 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 			}
 		}
 	}
+	applied = true
 	c.userList = newU
 	if len(added)+len(deleted) != 0 {
 		log.WithField("tag", c.tag).
 			Infof("%d user deleted, %d user added", len(deleted), len(added))
 	}
+	return nil
+}
+
+// reloadNode keeps the active configuration until the candidate and its users start.
+func (c *Controller) reloadNode(next *panel.NodeInfo, users []panel.UserInfo, alive map[int]int) error {
+	var rules limiter.Limiter
+	if err := rules.UpdateRule(&next.Rules); err != nil {
+		return err
+	}
+	if next.Security == panel.Tls {
+		if err := c.requestCert(); err != nil {
+			return err
+		}
+	}
+	oldTag := c.tag
+	tag := c.Options.Name
+	if tag == "" {
+		tag = c.buildNodeTag(next)
+	}
+	start := func(tag string, n *panel.NodeInfo, u []panel.UserInfo) error {
+		if err := c.server.AddNode(tag, n, c.Options); err != nil {
+			return err
+		}
+		if len(u) > 0 {
+			if _, err := c.server.AddUsers(&vCore.AddUsersParams{Tag: tag, NodeInfo: n, Users: u}); err != nil {
+				return errors.Join(err, c.server.DelNode(tag))
+			}
+		}
+		return nil
+	}
+	if !c.offline {
+		if err := c.server.DelNode(oldTag); err != nil {
+			return err
+		}
+	}
+	if err := start(tag, next, users); err != nil {
+		restore := start(oldTag, c.info, c.userList)
+		c.offline = restore != nil
+		if restore != nil {
+			return errors.Join(err, fmt.Errorf("restore previous node: %w", restore))
+		}
+		return err
+	}
+	c.offline = false
+	if tag != oldTag {
+		limiter.DeleteLimiter(oldTag)
+	}
+	c.limiter = limiter.AddLimiter(tag, &c.LimitConfig, users, alive)
+	_ = c.limiter.UpdateRule(&next.Rules)
+	c.tag = tag
+	c.info = next
+	c.userList = users
+	c.aliveMap = alive
 	return nil
 }
 

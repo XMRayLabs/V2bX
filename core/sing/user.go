@@ -9,7 +9,6 @@ import (
 	"github.com/InazumaV/V2bX/core"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/protocol/anytls"
-	"github.com/sagernet/sing-box/protocol/hysteria"
 	"github.com/sagernet/sing-box/protocol/hysteria2"
 	"github.com/sagernet/sing-box/protocol/shadowsocks"
 	"github.com/sagernet/sing-box/protocol/trojan"
@@ -85,15 +84,6 @@ func (b *Sing) AddUsers(p *core.AddUsersParams) (added int, err error) {
 			id[i] = p.Users[i].Id
 		}
 		err = in.(*tuic.Inbound).AddUsers(us, id)
-	case "hysteria":
-		us := make([]option.HysteriaUser, len(p.Users))
-		for i := range p.Users {
-			us[i] = option.HysteriaUser{
-				Name:       p.Users[i].Uuid,
-				AuthString: p.Users[i].Uuid,
-			}
-		}
-		err = in.(*hysteria.Inbound).AddUsers(us)
 	case "hysteria2":
 		us := make([]option.Hysteria2User, len(p.Users))
 		id := make([]int, len(p.Users))
@@ -148,8 +138,8 @@ func (b *Sing) GetUserTrafficSlice(tag string, reset bool) ([]panel.UserTraffic,
 			down := traffic.DownCounter.Load()
 			if up+down > b.nodeReportMinTrafficBytes[tag] {
 				if reset {
-					traffic.UpCounter.Store(0)
-					traffic.DownCounter.Store(0)
+					up = traffic.UpCounter.Swap(0)
+					down = traffic.DownCounter.Swap(0)
 				}
 				if b.users.uidMap[uuid] == 0 {
 					c.Delete(uuid)
@@ -189,8 +179,6 @@ func (b *Sing) DelUsers(users []panel.UserInfo, tag string, info *panel.NodeInfo
 			del = i.(*trojan.Inbound)
 		case "tuic":
 			del = i.(*tuic.Inbound)
-		case "hysteria":
-			del = i.(*hysteria.Inbound)
 		case "hysteria2":
 			del = i.(*hysteria2.Inbound)
 		case "anytls":
