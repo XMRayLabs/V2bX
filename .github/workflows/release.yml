@@ -114,7 +114,6 @@ jobs:
       - name: Get project dependencies
         run: |
           go mod download
-          GOOS=$(go env GOHOSTOS) GOARCH=$(go env GOHOSTARCH) go run ./tools/preparebuild .v2bx-build
       - name: Get release version
         if: ${{ github.event_name == 'release' }}
         run: |
@@ -130,13 +129,13 @@ jobs:
         run: |
           echo "version: $version"
           mkdir -p build_assets
-          GOEXPERIMENT=jsonv2 go build -mod=readonly -modfile=.v2bx-build/go.mod -v -o build_assets/V2bX -tags "http2legacy sing xray with_quic with_grpc with_utls with_wireguard with_acme with_gvisor" -trimpath -ldflags "$ANDROID_LDFLAGS -X 'github.com/InazumaV/V2bX/cmd.version=$version' -s -w -buildid="
+          GOEXPERIMENT=jsonv2 go build -mod=readonly -v -o build_assets/V2bX -tags "sing xray with_quic with_grpc with_utls with_wireguard with_acme with_gvisor" -trimpath -ldflags "$ANDROID_LDFLAGS -X 'github.com/InazumaV/V2bX/cmd.version=$version' -s -w -buildid="
 
       - name: Build Mips softfloat V2bX
         if: matrix.goarch == 'mips' || matrix.goarch == 'mipsle'
         run: |
           echo "version: $version"
-          GOEXPERIMENT=jsonv2 GOMIPS=softfloat go build -mod=readonly -modfile=.v2bx-build/go.mod -v -o build_assets/V2bX_softfloat -tags "http2legacy sing xray with_quic with_grpc with_utls with_wireguard with_acme with_gvisor" -trimpath -ldflags "-X 'github.com/InazumaV/V2bX/cmd.version=$version' -s -w -buildid="
+          GOEXPERIMENT=jsonv2 GOMIPS=softfloat go build -mod=readonly -v -o build_assets/V2bX_softfloat -tags "sing xray with_quic with_grpc with_utls with_wireguard with_acme with_gvisor" -trimpath -ldflags "-X 'github.com/InazumaV/V2bX/cmd.version=$version' -s -w -buildid="
       - name: Rename Windows V2bX
         if: matrix.goos == 'windows'
         run: |

@@ -45,7 +45,7 @@ func init() {
 
 func New(c *conf.CoreConfig) (vCore.Core, error) {
 	ctx := context.Background()
-	ctx = box.Context(ctx, include.InboundRegistry(), include.OutboundRegistry(), include.EndpointRegistry(), include.DNSTransportRegistry(), include.ServiceRegistry())
+	ctx = box.Context(ctx, include.InboundRegistry(), include.OutboundRegistry(), include.EndpointRegistry(), include.DNSTransportRegistry(), include.ServiceRegistry(), include.CertificateProviderRegistry())
 	options := option.Options{}
 	if len(c.SingConfig.OriginalPath) != 0 {
 		data, err := os.ReadFile(c.SingConfig.OriginalPath)
@@ -82,9 +82,13 @@ func New(c *conf.CoreConfig) (vCore.Core, error) {
 	hs := &HookServer{
 		counter: sync.Map{},
 	}
+	router, ok := b.Router().(interface{ GetCtx() context.Context })
+	if !ok {
+		return nil, fmt.Errorf("sing-box router does not expose its context, use the V2bX sing-box mod")
+	}
 	b.Router().AppendTracker(hs)
 	return &Sing{
-		ctx:        b.Router().GetCtx(),
+		ctx:        router.GetCtx(),
 		box:        b,
 		hookServer: hs,
 		router:     b.Router(),

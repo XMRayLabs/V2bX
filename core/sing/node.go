@@ -1,11 +1,14 @@
 package sing
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/netip"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +17,8 @@ import (
 
 	"github.com/InazumaV/V2bX/api/panel"
 	"github.com/InazumaV/V2bX/conf"
+	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	F "github.com/sagernet/sing/common/format"
 	"github.com/sagernet/sing/common/json/badoption"
@@ -104,7 +109,6 @@ func getInboundOptions(tag string, info *panel.NodeInfo, c *conf.Options) (optio
 			Enabled:    true,
 			ShortID:    []string{v.TlsSettings.ShortId},
 			PrivateKey: v.TlsSettings.PrivateKey,
-			Xver:       uint8(v.TlsSettings.Xver),
 			Handshake: option.InboundRealityHandshakeOptions{
 				ServerOptions: option.ServerOptions{
 					Server:     dest,
@@ -389,8 +393,11 @@ func (b *Sing) AddNode(tag string, info *panel.NodeInfo, config *conf.Options) e
 	if err != nil {
 		return err
 	}
-	in := b.box.Inbound()
-	err = in.Create(
+	in, ok := b.box.Inbound().(runtimeInboundManager)
+	if !ok {
+		return errors.New("sing-box inbound manager does not support runtime inbounds, use the V2bX sing-box mod")
+	}
+	err = in.CreateStarted(
 		b.ctx,
 		b.box.Router(),
 		b.logFactory.NewLogger(F.ToString("inbound/", c.Type, "[", tag, "]")),
@@ -406,10 +413,24 @@ func (b *Sing) AddNode(tag string, info *panel.NodeInfo, config *conf.Options) e
 }
 
 func (b *Sing) DelNode(tag string) error {
-	in := b.box.Inbound()
+	in, ok := b.box.Inbound().(runtimeInboundManager)
+	if !ok {
+		return errors.New("sing-box inbound manager does not support runtime inbounds, use the V2bX sing-box mod")
+	}
 	err := in.Remove(tag)
+	if errors.Is(err, os.ErrInvalid) {
+		return nil // already removed
+	}
 	if err != nil {
 		return fmt.Errorf("delete inbound error: %s", err)
 	}
 	return nil
+}
+
+// runtimeInboundManager is implemented by the V2bX sing-box mod
+// (adapter/inbound/manager_v2bx.go): upstream sing-box 1.14 can no longer
+// add or remove inbounds while the box is running.
+type runtimeInboundManager interface {
+	CreateStarted(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, inboundType string, options any) error
+	Remove(tag string) error
 }

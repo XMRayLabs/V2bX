@@ -4,8 +4,7 @@ WORKDIR /app
 COPY . .
 ENV CGO_ENABLED=0
 RUN GOEXPERIMENT=jsonv2 go mod download
-RUN go run ./tools/preparebuild .v2bx-build
-RUN GOEXPERIMENT=jsonv2 go build -mod=readonly -modfile=.v2bx-build/go.mod -v -o V2bX -tags "http2legacy sing xray with_quic with_grpc with_utls with_wireguard with_acme with_gvisor"
+RUN GOEXPERIMENT=jsonv2 go build -mod=readonly -v -o V2bX -tags "sing xray with_quic with_grpc with_utls with_wireguard with_acme with_gvisor"
 
 # Release
 FROM  alpine

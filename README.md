@@ -58,15 +58,14 @@ wget -N https://raw.githubusercontent.com/wyx2685/V2bX-script/master/install.sh 
 
 Xray 固定到 XMRayLabs/Xray-core 的 `0061c59f331a`（运行时版本 26.10.31）。面板节点类型仍使用 `hysteria2`。新版 Xray 默认保护回环等目标；Shadowsocks 的 `none/plain` 及旧版 IVCheck 开关不再受上游支持。现有部署请先在测试节点验证配置。
 
-sing-box 仍使用原锁定提交。双内核构建前运行下方准备命令，在本地构建目录生成 sing-box 的 REALITY 密钥类型适配及独立的构建用 go.mod；不会修改 Go 模块缓存或两个 fork。保留 `http2legacy` 标签以兼容旧 sing-box 的 HTTP/2 连接池。QPACK 兼容层复用上游解码器，使两个内核能共用一个二进制。
+sing-box 使用 [XMRayLabs/sing-box_mod](https://github.com/XMRayLabs/sing-box_mod)（基于官方 v1.14.8，保留官方 REALITY 实现，只增加 V2bX 需要的运行时增删入站/用户接口）。两个内核直接用同一个 go.mod 构建，不再需要构建前准备步骤和 QPACK 兼容层。
 
 ## 构建
 ``` bash
 # 通过-tags选项指定要编译的内核， 可选 xray、sing（sing-box）
 # Go 1.27.3；以下步骤在仓库根目录执行
 go mod download
-go run ./tools/preparebuild .v2bx-build
-GOEXPERIMENT=jsonv2 go build -mod=readonly -modfile=.v2bx-build/go.mod -v -o build_assets/V2bX -tags "http2legacy sing xray with_quic with_grpc with_utls with_wireguard with_acme with_gvisor" -trimpath -ldflags "-X 'github.com/InazumaV/V2bX/cmd.version=$version' -s -w -buildid="
+GOEXPERIMENT=jsonv2 go build -mod=readonly -v -o build_assets/V2bX -tags "sing xray with_quic with_grpc with_utls with_wireguard with_acme with_gvisor" -trimpath -ldflags "-X 'github.com/InazumaV/V2bX/cmd.version=$version' -s -w -buildid="
 ```
 
 ## 配置文件及详细使用教程

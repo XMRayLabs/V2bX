@@ -17,4 +17,8 @@ output/*
 newV2bX.sh
 quic_singbox.sh
 
-/.v2bx-build/
+
+# test artifacts
+/node/*.key
+/node/*.pem
+/node/cert/

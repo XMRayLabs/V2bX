@@ -3,6 +3,7 @@ package node
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/InazumaV/V2bX/api/panel"
@@ -86,6 +87,12 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 			"err": err,
 		}).Error("Get alive list failed")
 		return nil
+	}
+	if newN != nil && !c.offline && reflect.DeepEqual(newN, c.info) {
+		// Same configuration as the running node (typically a full response
+		// after InvalidateSyncCache): do not restart the inbound and drop
+		// every connection, only sync users below.
+		newN = nil
 	}
 	if newN != nil {
 		users := newU
@@ -192,7 +199,11 @@ func (c *Controller) reloadNode(next *panel.NodeInfo, users []panel.UserInfo, al
 	}
 	if !c.offline {
 		if err := c.server.DelNode(oldTag); err != nil {
-			return err
+			// The old inbound may already be (partly) gone. Retrying DelNode on
+			// every poll would keep the node down forever; consider it offline
+			// and try to start the new configuration.
+			log.WithError(err).WithField("tag", oldTag).Warn("Delete old node failed, starting the new one anyway")
+			c.offline = true
 		}
 	}
 	if err := start(tag, next, users); err != nil {
