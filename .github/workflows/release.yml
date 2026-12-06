@@ -5,7 +5,7 @@ on:
   push:
     branches:
       - master
-      - dev_new
+      - main
     paths:
       - "**/*.go"
       - "go.mod"
