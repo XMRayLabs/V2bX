@@ -21,6 +21,10 @@ on:
   release:
     types: [published]
 
+# upload-release-action needs to write release assets (the default token is read-only)
+permissions:
+  contents: write
+
 jobs:
 
   build:

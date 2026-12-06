@@ -10,7 +10,12 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository_owner }}/v2bx
+  # image names must be lowercase (repository_owner is XMRayLabs)
+  IMAGE_NAME: xmraylabs/v2bx
+
+permissions:
+  contents: read
+  packages: write
 
 jobs:
   build:
